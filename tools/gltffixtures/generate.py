@@ -151,4 +151,15 @@ def skin_probe():
   binary[start:start+len(data)]=data;b['buffers'][0]['uri']='data:application/octet-stream;base64,'+base64.b64encode(binary).decode()
   (OUT/'skinprobe'/(name+'.gltf')).write_text(json.dumps(b))
 
-if __name__=='__main__':material_lab();render_probe();sparse_and_interleaved();skin_probe()
+def scene_limits():
+ a=Asset();a.j['extensionsUsed']=['KHR_materials_unlit'];a.j['materials']=[{'extensions':{'KHR_materials_unlit':{}}}]
+ # A vertex-colored quad whose mesh also has a line list, as debug geometry often does.
+ mesh=a.mesh([(-1,-1,0),(1,-1,0),(1,1,0),(-1,1,0)],[(0,0,1)]*4,[(0,0)]*4,None,[0,1,2,0,2,3],0,[(255,0,0,255),(0,255,0,255),(0,0,255,255),(255,255,255,255)])
+ quad=a.j['meshes'][mesh]['primitives'];quad.append({'attributes':{'POSITION':quad[0]['attributes']['POSITION']},'mode':1,'material':0});a.node(mesh,[0,0,0])
+ j=a.save(OUT/'vertexcolor','VertexColor')
+ # More images than the importer once allowed, all of them one tiny picture.
+ pixel='data:image/png;base64,'+base64.b64encode(png([255,255,255,255],1,1)).decode()
+ many=copy.deepcopy(j);many['buffers'][0]['uri']='data:application/octet-stream;base64,'+base64.b64encode(a.data).decode();many['images']=[{'uri':pixel} for _ in range(300)]
+ (OUT/'vertexcolor/ManyImages.gltf').write_text(json.dumps(many,separators=(',',':'))+'\n')
+
+if __name__=='__main__':material_lab();render_probe();sparse_and_interleaved();skin_probe();scene_limits()

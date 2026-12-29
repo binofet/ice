@@ -38,8 +38,10 @@ Supported: glTF 2.0 JSON/GLB, external/data resources, PNG/JPEG, sparse/interlea
 normalized accessors, indexed/nonindexed triangles/strips/fans, hierarchy/shared
 instances, core materials and KHR_materials_unlit, TRS animation and four-weight skins.
 Unsupported required extensions, morphs, extra influence sets and compressed geometry
-fail explicitly. Parsing/images/geometry have bounded budgets; failed loads preserve
-the prior scene. This is not a sandbox for arbitrary native decoder faults.
+fail explicitly. Point and line primitives are skipped with a warning, since the renderer
+draws triangles only. Parsing/images/geometry have bounded budgets; failed loads preserve
+the prior scene. The number of images has no limit of its own: their decoded bytes count
+against the budget, 256 MiB unless the caller passes other `gltf_import_limits`. This is not a sandbox for arbitrary native decoder faults.
 
 Animation supports clip sampling, hierarchy evaluation, skin palettes, reference pose
 bounds and local-pose blending. Quaternions use normalized shortest-path interpolation;
@@ -53,6 +55,10 @@ The new Metal/OpenGL backends currently exercise procedural shaders and uniform
 blocks. GPU mesh/texture upload, skinning and PBR have not yet been ported onto them;
 their importer fixtures will drive the next shared rendering slice. Matching procedural
 captures alone does not establish glTF material, winding or skinning correctness.
+
+`examples/gltfviewer` draws imported scenes on the OpenGL and GLES backends: base color,
+vertex color, masks, sorted transparency and unlit materials, in a window or into a
+picture file. It has no PBR, skinning or mipmaps.
 
 Headless `ice_gltf_assets`, `ice_resource_uri` and `ice_scene_animation` tests cover
 resource decoding, transactional failure, hierarchy/skin/blend behavior and camera math.
