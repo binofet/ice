@@ -16,20 +16,19 @@
 namespace ice::assets {
 
 namespace {
-const std::size_t budget = 256u * 1024u * 1024u;
-void              require(bool value, const std::string &why) {
+void require(bool value, const std::string &why) {
     if (!value)
         throw std::runtime_error(why);
 }
 struct alloc {
-	std::size_t used = 0;
+	std::size_t budget = 0, used = 0;
 };
 struct alignas(std::max_align_t) block {
 	std::size_t size;
 };
 void *allocate(void *u, cgltf_size n) {
 	auto &a = *static_cast<alloc *>(u);
-	if (n > budget - a.used)
+	if (n > a.budget - a.used)
 		return nullptr;
 	auto b = static_cast<block *>(std::malloc(sizeof(block) + n));
 	if (!b)
@@ -47,7 +46,7 @@ void release(void *u, void *p) {
 }
 struct files {
 	std::vector<std::string>    paths;
-	std::size_t                 bytes    = 0;
+	std::size_t                 budget = 0, bytes = 0;
 	ice::io::resource_resolver *resolver = nullptr;
 	std::string                 error;
 };
@@ -57,7 +56,7 @@ cgltf_result read_file(const cgltf_memory_options *mem, const cgltf_file_options
 	std::vector<unsigned char> resource;
 	if (!f.resolver->read(path, resource, f.error))
 		return cgltf_result_io_error;
-	if (resource.size() > budget - f.bytes)
+	if (resource.size() > f.budget - f.bytes)
 		return cgltf_result_out_of_memory;
 	cgltf_size actual = resource.size();
 	if (*size && *size > actual)
@@ -106,7 +105,7 @@ std::vector<float> unpack(const cgltf_accessor *a, int components) {
 		require(std::isfinite(x), "Non-finite vertex data");
 	return values;
 }
-std::string decoded_uri(const char *source) {
+std::string decoded_uri(const char *source, std::size_t budget) {
 	std::string uri(source);
 	// cgltf retains JSON escapes in string storage. Decode exactly once, before URI
 	// normalization; a URI containing a literal backslash must not be decoded twice.
@@ -123,7 +122,7 @@ std::vector<unsigned char> image_bytes(const cgltf_image &image, const std::stri
 		return {bytes, bytes + view->size};
 	}
 	require(image.uri, "Image has no source");
-	std::string uri = decoded_uri(image.uri);
+	std::string uri = decoded_uri(image.uri, files.budget);
 	if (uri.compare(0, 5, "data:") == 0) {
 		auto comma = uri.find(',');
 		require(comma != std::string::npos &&
@@ -137,8 +136,9 @@ std::vector<unsigned char> image_bytes(const cgltf_image &image, const std::stri
 		if (uri[uri.size() - 2] == '=')
 			--n;
 		void *bytes = nullptr;
-		require(n < budget && cgltf_load_buffer_base64(&opt, n, uri.c_str() + comma + 1, &bytes) ==
-		                          cgltf_result_success,
+		require(n < files.budget &&
+		            cgltf_load_buffer_base64(&opt, n, uri.c_str() + comma + 1, &bytes) ==
+		                cgltf_result_success,
 		        "Invalid base64 image");
 		std::vector<unsigned char> out((unsigned char *)bytes, (unsigned char *)bytes + n);
 		opt.memory.free_func(opt.memory.user_data, bytes);
@@ -220,7 +220,8 @@ bool load_gltf(const std::string &path, scene_asset &output, std::string &diagno
 	return load_gltf(path, resolver, output, diagnostics);
 }
 bool load_gltf(const std::string &uri, ice::io::resource_resolver &resolver, scene_asset &output,
-               std::string &diagnostics) {
+               std::string &diagnostics, const gltf_import_limits &limits) {
+	const std::size_t budget = limits.bytes;
 	diagnostics.clear();
 	ice::io::resource_uri source;
 	if (!resolver.canonical(uri, source, diagnostics))
@@ -228,6 +229,8 @@ bool load_gltf(const std::string &uri, ice::io::resource_resolver &resolver, sce
 	const std::string path = source.document();
 	alloc             memory;
 	files             files;
+	memory.budget  = budget;
+	files.budget   = budget;
 	files.resolver = &resolver;
 	cgltf_options options{};
 	options.memory     = {allocate, release, &memory};
@@ -240,8 +243,8 @@ bool load_gltf(const std::string &uri, ice::io::resource_resolver &resolver, sce
 		std::unique_ptr<cgltf_data, void (*)(cgltf_data *)> guard(parsed, cgltf_free);
 		require(parsed->asset.version && std::string(parsed->asset.version) == "2.0",
 		        "Only glTF 2.0 is supported");
-		require(parsed->nodes_count < 10000 && parsed->meshes_count < 10000 &&
-		            parsed->images_count < 256,
+		// Decoded pixels are bounded below by bytes; an image count says nothing about their cost.
+		require(parsed->nodes_count < 10000 && parsed->meshes_count < 10000,
 		        "Asset resource count limit exceeded");
 		for (cgltf_size i = 0; i < parsed->extensions_required_count; i++)
 			require(std::string(parsed->extensions_required[i]) == "KHR_materials_unlit",
@@ -255,7 +258,7 @@ bool load_gltf(const std::string &uri, ice::io::resource_resolver &resolver, sce
 				buffer.data = const_cast<void *>(parsed->bin);
 				continue;
 			}
-			std::string buffer_uri = decoded_uri(buffer.uri);
+			std::string buffer_uri = decoded_uri(buffer.uri, budget);
 			if (buffer_uri.compare(0, 5, "data:") == 0) {
 				auto comma = buffer_uri.find(',');
 				require(comma != std::string::npos &&
@@ -395,10 +398,16 @@ bool load_gltf(const std::string &uri, ice::io::resource_resolver &resolver, sce
 				auto &p = mesh.primitives[pi];
 				require(!p.has_draco_mesh_compression && p.targets_count == 0,
 				        "Draco compression and morph targets are unsupported");
+				if (p.type == cgltf_primitive_type_points || p.type == cgltf_primitive_type_lines ||
+				    p.type == cgltf_primitive_type_line_loop ||
+				    p.type == cgltf_primitive_type_line_strip) {
+					scene.warnings.push_back("Skipped point/line primitive in mesh: " + dst.name);
+					continue;
+				}
 				require(p.type == cgltf_primitive_type_triangles ||
 				            p.type == cgltf_primitive_type_triangle_strip ||
 				            p.type == cgltf_primitive_type_triangle_fan,
-				        "Only triangle primitives are supported");
+				        "Invalid primitive topology");
 				const cgltf_accessor *pos = nullptr;
 				for (cgltf_size a = 0; a < p.attributes_count; a++)
 					if (p.attributes[a].type == cgltf_attribute_type_position)

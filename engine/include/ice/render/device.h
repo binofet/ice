@@ -229,6 +229,10 @@ public:
 	/// Joint palette sizing, animation and skinning shader math remain caller policy.
 	ice::expected<std::unique_ptr<mesh>, diagnostic>
 	create_mesh(const skinned_mesh_data &description);
+	/// Upload validated position/normal/UV/RGBA vertices with an exact 48-byte layout.
+	/// Only position_normal_uv_color pipelines accept them.
+	ice::expected<std::unique_ptr<mesh>, diagnostic>
+	create_mesh(const colored_mesh_data &description);
 	/// Encode a separate RGBA8 offscreen frame, then read it asynchronously. Dimensions1..4096.
 	/// Limits bound all admitted transfers and extracted pixel payloads for this device; byte
 	/// charges conservatively include color/depth/staging. Busy submits nothing. All calls stay

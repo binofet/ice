@@ -327,10 +327,13 @@ struct detail::batch_access {
 				api.EnableVertexAttribArray(0);
 				api.EnableVertexAttribArray(1);
 				const bool skinned = geometry.layout == vertex_layout::position_normal_uv_skin;
-				const bool uv     = geometry.layout == vertex_layout::position_normal_uv || skinned;
-				const auto stride = GLsizei(skinned ? sizeof(mesh_vertex_skin)
-				                            : uv    ? sizeof(mesh_vertex_uv)
-				                                    : sizeof(mesh_vertex));
+				const bool colored = geometry.layout == vertex_layout::position_normal_uv_color;
+				const bool uv =
+				    geometry.layout == vertex_layout::position_normal_uv || skinned || colored;
+				const auto stride = GLsizei(skinned   ? sizeof(mesh_vertex_skin)
+				                            : colored ? sizeof(mesh_vertex_color)
+				                            : uv      ? sizeof(mesh_vertex_uv)
+				                                      : sizeof(mesh_vertex));
 				api.VertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
 				api.VertexAttribPointer(
 				    1, 3, GL_FLOAT, GL_FALSE, stride,
@@ -343,13 +346,13 @@ struct detail::batch_access {
 				} else
 					api.DisableVertexAttribArray(2);
 				for (unsigned attribute = 3; attribute < 5; ++attribute)
-					if (skinned) {
+					if (skinned || (colored && attribute == 3)) {
+						const auto offset = colored          ? offsetof(mesh_vertex_color, color)
+						                    : attribute == 3 ? offsetof(mesh_vertex_skin, joints)
+						                                     : offsetof(mesh_vertex_skin, weights);
 						api.EnableVertexAttribArray(attribute);
 						api.VertexAttribPointer(attribute, 4, GL_FLOAT, GL_FALSE, stride,
-						                        reinterpret_cast<const void *>(
-						                            attribute == 3
-						                                ? offsetof(mesh_vertex_skin, joints)
-						                                : offsetof(mesh_vertex_skin, weights)));
+						                        reinterpret_cast<const void *>(offset));
 					} else
 						api.DisableVertexAttribArray(attribute);
 				api.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, geometry.indices);
@@ -725,6 +728,14 @@ device::create_mesh(const skinned_mesh_data &description) {
 	                   vertex_layout::position_normal_uv_skin);
 }
 ice::expected<std::unique_ptr<mesh>, diagnostic>
+device::create_mesh(const colored_mesh_data &description) {
+	auto valid = ice::render::detail::validate_mesh_data(description);
+	if (!valid)
+		return ice::unexpected(valid.error());
+	return upload_mesh(std::as_bytes(std::span(description.vertices)), description.indices,
+	                   vertex_layout::position_normal_uv_color);
+}
+ice::expected<std::unique_ptr<mesh>, diagnostic>
 device::upload_mesh(std::span<const std::byte> vertices, std::span<const std::uint32_t> indices,
                     vertex_layout layout) {
 	if (!state_->context->make_current())
@@ -825,14 +836,17 @@ device::prepare_pipeline(const shader_snapshot &snapshot, const std::string &ver
 			continue;
 		const bool vector3 = location < 2 && type == GL_FLOAT_VEC3;
 		const bool skinned = options.vertices == vertex_layout::position_normal_uv_skin;
-		const bool uv      = (options.vertices == vertex_layout::position_normal_uv || skinned) &&
-		                location == 2 && type == GL_FLOAT_VEC2;
+		const bool colored = options.vertices == vertex_layout::position_normal_uv_color;
+		const bool uv =
+		    (options.vertices == vertex_layout::position_normal_uv || skinned || colored) &&
+		    location == 2 && type == GL_FLOAT_VEC2;
 		const bool influences =
 		    skinned && (location == 3 || location == 4) && type == GL_FLOAT_VEC4;
+		const bool color = colored && location == 3 && type == GL_FLOAT_VEC4;
 		if (options.vertices == vertex_layout::procedural || size != 1 ||
-		    (!vector3 && !uv && !influences))
+		    (!vector3 && !uv && !influences && !color))
 			return failure(uri + ": vertex inputs must match the declared "
-			                     "position0/normal1[/uv2[/joints3/weights4]] layout");
+			                     "position0/normal1[/uv2[/joints3/weights4|/color3]] layout");
 		position_attribute |= location == 0;
 	}
 	if (options.vertices != vertex_layout::procedural && !position_attribute)

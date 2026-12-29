@@ -42,6 +42,25 @@ int main(int argc, char **argv) {
 		CHECK(scene.images[0].rgba[0] == 255 && scene.images[0].rgba[8 + 2] == 255);
 		CHECK(scene.materials[2].base_color_map.uv_set == 1);
 	}
+	for (const char *name : {"VertexColor.gltf", "VertexColor-embedded.gltf", "VertexColor.glb"}) {
+		CHECK(ice::assets::load_gltf(root + "/vertexcolor/" + name, scene, diagnostics));
+		// The line list is left out with a warning; the triangles beside it stay.
+		CHECK(scene.primitives.size() == 1 && scene.instances.size() == 1 &&
+		      scene.meshes[0].primitives.size() == 1);
+		CHECK(scene.warnings.size() == 1 &&
+		      scene.warnings[0].find("line primitive") != std::string::npos);
+		CHECK(scene.primitives[0].vertices[1].color[0] == 0 &&
+		      scene.primitives[0].vertices[1].color[1] == 1);
+	}
+	CHECK(ice::assets::load_gltf(root + "/vertexcolor/ManyImages.gltf", scene, diagnostics));
+	CHECK(scene.images.size() == 300);
+	ice::io::resource_resolver resolver;
+	source = scene.source;
+	CHECK(!ice::assets::load_gltf(root + "/vertexcolor/ManyImages.gltf", resolver, scene,
+	                              diagnostics, {1024}));
+	CHECK(!diagnostics.empty() && scene.source == source);
+	CHECK(ice::assets::load_gltf(root + "/vertexcolor/ManyImages.gltf", resolver, scene,
+	                             diagnostics, {std::size_t(1) << 20}));
 	CHECK(ice::assets::load_gltf(argv[2], scene, diagnostics));
 	CHECK(scene.images.size() == 5 && scene.instances.size() == 1 &&
 	      scene.primitives[0].vertices.size() > 1000);

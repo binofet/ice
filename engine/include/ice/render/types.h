@@ -12,7 +12,8 @@ enum class vertex_layout {
 	procedural,
 	position_normal,
 	position_normal_uv,
-	position_normal_uv_skin
+	position_normal_uv_skin,
+	position_normal_uv_color
 };
 /// Portable per-draw uniform byte ceiling, including padding; aggregate batches retain 64 MiB.
 /// Shader palette layout/count remains authored application policy within this byte contract.
@@ -37,9 +38,10 @@ struct render_target_description {
 /// Explicit fixed-function state retained with the prepared pipeline.
 /// Counterclockwise triangles are front-facing on both backends; this profile disables culling.
 struct pipeline_options {
-	/// Procedural triangles or an explicit indexed position/normal[/UV[/skin]] layout.
+	/// Procedural triangles or an explicit indexed position/normal[/UV[/skin|/color]] layout.
 	/// Locations zero/one are float3, UV two is float2, joints/weights three/four are float4.
-	/// Indexed strides are 24, 32 and 64 bytes respectively.
+	/// The color layout instead supplies one float4 at location three.
+	/// Indexed strides are 24, 32, 64 (skin) and 48 (color) bytes respectively.
 	/// Metal fetches indexed vertices from buffer one, reserving buffer zero for uniform bytes.
 	vertex_layout vertices = vertex_layout::procedural;
 	/// Compare incoming depth with the stored value using less-than; depth clears to one.
@@ -108,6 +110,25 @@ struct mesh_vertex_skin {
 struct skinned_mesh_data {
 	/// One to 1048576 validated 64-byte skin vertices. Source arrays are not retained by uploads.
 	std::vector<mesh_vertex_skin> vertices;
+	/// Three to 3145728 uint32 indices, a multiple of three, all less than vertices.size().
+	std::vector<std::uint32_t> indices;
+};
+/// Fixed 48-byte interleaved vertex, extending the unchanged position/normal/UV prefix with color.
+struct mesh_vertex_color {
+	/// Object-space position. All three components must be finite.
+	std::array<float, 3> position{};
+	/// Object-space normal. Finite components are required; normalization belongs to the shader.
+	std::array<float, 3> normal{};
+	/// Finite authored texture coordinates; uploaded image row zero samples at UV y=0.
+	std::array<float, 2> uv{};
+	/// RGBA multiplier at location three. Finite and nonnegative; values above one are preserved.
+	/// Color-space and alpha interpretation belong to the shader; glTF COLOR_0 is linear.
+	std::array<float, 4> color{1, 1, 1, 1};
+};
+/// Owned CPU triangle list for an explicit position/normal/UV/color input layout.
+struct colored_mesh_data {
+	/// One to 1048576 validated 48-byte vertices. Source arrays are not retained by uploads.
+	std::vector<mesh_vertex_color> vertices;
 	/// Three to 3145728 uint32 indices, a multiple of three, all less than vertices.size().
 	std::vector<std::uint32_t> indices;
 };

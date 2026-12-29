@@ -3,6 +3,7 @@
 #include "ice/io/resource_uri.h"
 #include "ice/math/types.h"
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -199,13 +200,21 @@ struct scene_asset {
 	/// Maximum corner of the imported world-space bounds.
 	float bounds_max[3] = {};
 };
+/// Caller-owned import ceiling. The default suits interactive assets; a tool that knows its host
+/// can raise it for a large scene.
+struct gltf_import_limits {
+	/// Bytes allowed separately for parser storage, for source reads and for decoded images plus
+	/// geometry. Images have no separate count limit; their decoded bytes are what is bounded.
+	std::size_t bytes = std::size_t(256) * 1024 * 1024;
+};
 /// Transactional: failure leaves output intact. Core glTF 2.0 / GLB, TRS animation and four-weight
-/// skins. PNG/JPEG, embedded/data/external resources, UV0/1, triangle lists/strips/fans.
+/// skins. PNG/JPEG, embedded/data/external resources, UV0/1, triangle lists/strips/fans. Point and
+/// line primitives are skipped with a warning; a mesh of nothing else has no primitives left.
 bool load_gltf(const std::string &path, scene_asset &output, std::string &diagnostics);
 
 /// Load a glTF/GLB scene transactionally through the URI resolver. False records diagnostics and
 /// preserves the previous output asset.
 bool load_gltf(const std::string &uri, ice::io::resource_resolver &resolver, scene_asset &output,
-               std::string &diagnostics);
+               std::string &diagnostics, const gltf_import_limits &limits = {});
 
 } // namespace ice::assets

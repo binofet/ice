@@ -129,6 +129,40 @@ int main(int argc, char **argv) {
 	skinned_draw.geometry = mesh64->get();
 	auto image64          = (*device)->render_offscreen({std::span(&skinned_draw, 1)}, 63, 31);
 	CHECK(image64 && image64->rgba == image32->rgba);
+	colored_mesh_data colored;
+	for (const auto &vertex : textured.vertices)
+		colored.vertices.push_back({vertex.position, vertex.normal, vertex.uv, {.25f, .5f, 1, 1}});
+	colored.indices = {0, 1, 2};
+	auto mesh48     = (*device)->create_mesh(colored);
+	CHECK(mesh48);
+	for (float component : {-1.f, std::numeric_limits<float>::infinity()}) {
+		auto invalid_color                 = colored;
+		invalid_color.vertices[0].color[3] = component;
+		CHECK(!(*device)->create_mesh(invalid_color));
+	}
+	pipeline_options tinted = basic;
+	tinted.vertices         = vertex_layout::position_normal_uv_color;
+	const shader_source color_source{"shaders://gles/colored.glsl", "vertex_main", "fragment_main"};
+	auto colored_pipeline = (*device)->prepare_pipeline(resolver, color_source, tinted);
+	CHECK(colored_pipeline);
+	// Location three is float4 in both layouts, but a pipeline accepts only its declared stride.
+	tinted.vertices = vertex_layout::position_normal_uv;
+	CHECK(!(*device)->prepare_pipeline(resolver, color_source, tinted));
+	tinted.vertices = vertex_layout::position_normal_uv_color;
+	CHECK(!(*device)->prepare_pipeline(
+	    resolver, {"shaders://gles/skinned.glsl", "vertex_main", "fragment_main"}, tinted));
+	draw_item colored_draw{colored_pipeline->get(), mesh48->get(),
+	                       std::as_bytes(std::span(&neutral, 1))};
+	auto      image48 = (*device)->render_offscreen({std::span(&colored_draw, 1)}, 63, 31);
+	CHECK(image48);
+	const auto *tint = &image48->rgba[std::size_t(15 * 63 + 31) * 4];
+	CHECK(std::abs(int(tint[0]) - 64) <= 1 && std::abs(int(tint[1]) - 128) <= 1 && tint[2] == 255);
+	// Layout switches inside one batch must restore every stride and attribute.
+	const std::array mixed{colored_draw, skinned_draw, textured_draw, colored_draw};
+	auto             switched = (*device)->render_offscreen({mixed}, 63, 31);
+	CHECK(switched);
+	colored_draw.geometry = mesh64->get();
+	CHECK(!(*device)->render_offscreen({std::span(&colored_draw, 1)}, 63, 31));
 	auto target = (*device)->create_render_target({63, 31, color_format::rgba8_unorm});
 	CHECK(target && (*device)->render_into(**target, {std::span(&near, 1)}));
 	// Native image import is not a runtime acquire/wait implementation. The host supplies proof.
@@ -243,7 +277,7 @@ int main(int argc, char **argv) {
 	CHECK(!second->active() && glIsTexture(external));
 	glDeleteTextures(1, &external);
 	CHECK(glGetError() == GL_NO_ERROR);
-	std::puts("GLES actual native proof:24/32/64-byte indexed meshes,16KiB blocks,four "
+	std::puts("GLES actual native proof:24/32/48/64-byte indexed meshes,16KiB blocks,four "
 	          "textures,depth,top-origin captures and borrowed lease/context/feedback/sRGB "
 	          "lifetime checks passed");
 }

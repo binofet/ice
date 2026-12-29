@@ -369,15 +369,19 @@ device::prepare_pipeline(const shader_snapshot &snapshot, const std::string &ver
 			const bool vector3 =
 			    attribute.attributeIndex < 2 && attribute.attributeType == MTLDataTypeFloat3;
 			const bool skinned = options.vertices == vertex_layout::position_normal_uv_skin;
-			const bool uv = (options.vertices == vertex_layout::position_normal_uv || skinned) &&
-			                attribute.attributeIndex == 2 &&
-			                attribute.attributeType == MTLDataTypeFloat2;
+			const bool colored = options.vertices == vertex_layout::position_normal_uv_color;
+			const bool uv =
+			    (options.vertices == vertex_layout::position_normal_uv || skinned || colored) &&
+			    attribute.attributeIndex == 2 && attribute.attributeType == MTLDataTypeFloat2;
 			const bool influences =
 			    skinned && (attribute.attributeIndex == 3 || attribute.attributeIndex == 4) &&
 			    attribute.attributeType == MTLDataTypeFloat4;
-			if (options.vertices == vertex_layout::procedural || (!vector3 && !uv && !influences))
+			const bool color = colored && attribute.attributeIndex == 3 &&
+			                   attribute.attributeType == MTLDataTypeFloat4;
+			if (options.vertices == vertex_layout::procedural ||
+			    (!vector3 && !uv && !influences && !color))
 				return failure(uri + ": vertex inputs must match the declared "
-				                     "position0/normal1[/uv2[/joints3/weights4]] layout");
+				                     "position0/normal1[/uv2[/joints3/weights4|/color3]] layout");
 			position_attribute |= attribute.attributeIndex == 0;
 		}
 		if (options.vertices != vertex_layout::procedural) {
@@ -391,7 +395,8 @@ device::prepare_pipeline(const shader_snapshot &snapshot, const std::string &ver
 				vertices.attributes[index].bufferIndex = 1;
 			}
 			const bool skinned = options.vertices == vertex_layout::position_normal_uv_skin;
-			if (options.vertices == vertex_layout::position_normal_uv || skinned) {
+			const bool colored = options.vertices == vertex_layout::position_normal_uv_color;
+			if (options.vertices == vertex_layout::position_normal_uv || skinned || colored) {
 				vertices.attributes[2].format      = MTLVertexFormatFloat2;
 				vertices.attributes[2].offset      = offsetof(mesh_vertex_uv, uv);
 				vertices.attributes[2].bufferIndex = 1;
@@ -404,7 +409,13 @@ device::prepare_pipeline(const shader_snapshot &snapshot, const std::string &ver
 					                                             : offsetof(mesh_vertex_skin, weights);
 					vertices.attributes[index].bufferIndex = 1;
 				}
-			vertices.layouts[1].stride       = skinned ? sizeof(mesh_vertex_skin)
+			if (colored) {
+				vertices.attributes[3].format      = MTLVertexFormatFloat4;
+				vertices.attributes[3].offset      = offsetof(mesh_vertex_color, color);
+				vertices.attributes[3].bufferIndex = 1;
+			}
+			vertices.layouts[1].stride       = skinned   ? sizeof(mesh_vertex_skin)
+			                                   : colored ? sizeof(mesh_vertex_color)
 			                                   : options.vertices == vertex_layout::position_normal_uv
 			                                       ? sizeof(mesh_vertex_uv)
 			                                       : sizeof(mesh_vertex);
@@ -600,6 +611,14 @@ device::create_mesh(const skinned_mesh_data &description) {
 		return ice::unexpected(valid.error());
 	return upload_mesh(std::as_bytes(std::span(description.vertices)), description.indices,
 	                   vertex_layout::position_normal_uv_skin);
+}
+ice::expected<std::unique_ptr<mesh>, diagnostic>
+device::create_mesh(const colored_mesh_data &description) {
+	auto valid = ice::render::detail::validate_mesh_data(description);
+	if (!valid)
+		return ice::unexpected(valid.error());
+	return upload_mesh(std::as_bytes(std::span(description.vertices)), description.indices,
+	                   vertex_layout::position_normal_uv_color);
 }
 ice::expected<std::unique_ptr<mesh>, diagnostic>
 device::upload_mesh(std::span<const std::byte> vertices, std::span<const std::uint32_t> indices,
