@@ -14,6 +14,9 @@ inline ice::expected<void, diagnostic> validate_mesh_data(const mesh_description
 	              offsetof(mesh_vertex_skin, uv) == 24 &&
 	              offsetof(mesh_vertex_skin, joints) == 32 &&
 	              offsetof(mesh_vertex_skin, weights) == 48);
+	static_assert(sizeof(mesh_vertex_color) == 48 && offsetof(mesh_vertex_color, normal) == 12 &&
+	              offsetof(mesh_vertex_color, uv) == 24 &&
+	              offsetof(mesh_vertex_color, color) == 32);
 	if (description.vertices.empty() || description.vertices.size() > 1048576 ||
 	    description.indices.size() < 3 || description.indices.size() > 3145728 ||
 	    description.indices.size() % 3)
@@ -27,6 +30,11 @@ inline ice::expected<void, diagnostic> validate_mesh_data(const mesh_description
 			for (float component : vertex.uv)
 				if (!std::isfinite(component))
 					return ice::unexpected(diagnostic{"Mesh UV coordinates must be finite"});
+		if constexpr (requires { vertex.color; })
+			for (float component : vertex.color)
+				if (!std::isfinite(component) || component < 0)
+					return ice::unexpected(
+					    diagnostic{"Mesh vertex colors must be finite and nonnegative"});
 		if constexpr (requires {
 			              vertex.joints;
 			              vertex.weights;
@@ -55,7 +63,8 @@ inline bool valid_options(const pipeline_options &options) {
 	return (options.vertices == vertex_layout::procedural ||
 	        options.vertices == vertex_layout::position_normal ||
 	        options.vertices == vertex_layout::position_normal_uv ||
-	        options.vertices == vertex_layout::position_normal_uv_skin) &&
+	        options.vertices == vertex_layout::position_normal_uv_skin ||
+	        options.vertices == vertex_layout::position_normal_uv_color) &&
 	       (!options.depth_write || options.depth_test) &&
 	       (options.target_format == color_format::rgba8_unorm ||
 	        options.target_format == color_format::rgba16_float ||

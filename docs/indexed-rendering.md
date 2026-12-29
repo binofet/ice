@@ -54,6 +54,12 @@ an asset's referenced joints into a smaller palette without changing its source
 skeleton. Normal transformation, including nonuniform scale, remains authored
 shader math; upload never substitutes a rigid normal transform.
 
+`colored_mesh_data` adds `mesh_vertex_color`: position3, normal3, UV2 and RGBA4, with a
+fixed 48-byte stride and offsets 0, 12, 24 and 32. Color components must be finite and
+nonnegative; values above one are kept. The engine does not convert or multiply them:
+glTF `COLOR_0` is linear, and the shader decides what the four numbers mean. Like the
+skin stream this is a layout of its own, not a prefix of the 64-byte one.
+
 UV components must be finite. They may be outside `[0,1]`; upload does not clamp or
 rewrite authored coordinates. The existing texture contract samples uploaded row
 zero at UV y=0, using linear filtering and clamp-to-edge without mipmaps. There is
@@ -67,18 +73,19 @@ errors; the shader author chooses how to use their values. Indices do not have t
 be sequential. GPU meshes retain their native device lifetime independently of
 the C++ device wrapper.
 
-`pipeline_options` selects procedural, `position_normal`, `position_normal_uv` or
-`position_normal_uv_skin` vertex input, depth testing, depth writing and
+`pipeline_options` selects procedural, `position_normal`, `position_normal_uv`,
+`position_normal_uv_skin` or `position_normal_uv_color` vertex input, depth testing, depth writing and
 premultiplied alpha blending. Defaults preserve the
 existing procedural path. Indexed shader attributes are float3 position at
 location/attribute zero and float3 normal at one. Position must be active; unused
 normal input may be optimized out. `position_normal_uv` additionally permits
 float2 UV at location/attribute two, which may also be optimized out. The skin layout
-additionally permits float4 joint indices at three and float4 weights at four.
+additionally permits float4 joint indices at three and float4 weights at four. The color
+layout instead permits one float4 color at three.
 Other active attributes, arrays and mismatched types are rejected. Metal's fixed
 vertex descriptor fetches buffer one, reserving buffer zero for the caller's
 uniform bytes. GL uses per-context VAOs with shared immutable
-vertex/index buffers, restoring the appropriate 24/32/64-byte stride and disabling
+vertex/index buffers, restoring the appropriate 24/32/48/64-byte stride and disabling
 unused attributes when a batch switches layouts. Mesh/pipeline layouts must match
 exactly in portable and backend-specific entry points, before target clears or GPU
 encoding.

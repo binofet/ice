@@ -7,7 +7,7 @@ The option is off by default and currently supports Android and Linux EGL SDKs.
 There is no mobile desktop-window emulation or implicit native buffer swap.
 
 The baseline is GLES3.0, authored GLSL300es with high-precision float/int/sampler2D
-prefixes, uint32 indices,24/32/64-byte vertex layouts, four explicit sampled slots,
+prefixes, uint32 indices,24/32/48/64-byte vertex layouts, four explicit sampled slots,
 16KiB std140 blocks, depth testing and premultiplied blending. Shader sources
 still own their explicit zero-to-one clip conversion (`gl_Position.z=2*z-w`).
 RGBA8 capture/upload and owned RGBA8 targets retain the existing top-origin
@@ -80,7 +80,7 @@ against future client prediction, controllers or reconciliation.
 
 The CPU lease regression covers timeout retention, stale/foreign generations,
 move ownership, expiry and destination lifetime. The GLES executable exercises
-real EGL indexed24/32/64-byte draws, a16KiB block, four texture slots, depth,
+real EGL indexed24/32/48/64-byte draws, a16KiB block, four texture slots, depth,
 top-origin row packing and imported-image ownership/format/context/feedback/sRGB
 checks. Run it only where an EGL ES runtime is available; an Android cross-build
 alone is not native GPU or Quest hardware proof. Linux software Mesa is suitable

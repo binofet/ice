@@ -176,6 +176,9 @@ public:
 	/// Upload validated immutable 64-byte position/normal/UV/joints/weights vertices.
 	ice::expected<std::unique_ptr<mesh>, diagnostic>
 	create_mesh(const skinned_mesh_data &description);
+	/// Upload validated immutable 48-byte position/normal/UV/RGBA vertices.
+	ice::expected<std::unique_ptr<mesh>, diagnostic>
+	create_mesh(const colored_mesh_data &description);
 	/// Encode a separate RGBA8 offscreen frame, then read it asynchronously. Dimensions1..4096.
 	/// Limits bound all admitted transfers and extracted pixel payloads for this device; byte
 	/// charges conservatively include color/depth/staging. Busy submits nothing. All calls stay
