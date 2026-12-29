@@ -27,6 +27,12 @@ Use these games to exercise the shared engine modules. No requirement preserves 
 APIs or the exact embedded physics library versions. Retain asset provenance and
 check distribution rights before publishing a game.
 
+## glTF viewer
+
+`examples/gltfviewer` is small and current: the root CMake project builds it with the
+OpenGL or GLES backend (`ICE_BUILD_EXAMPLES`, on when ICE is the top-level project). See
+[its README](examples/gltfviewer/README.md).
+
 ## Other examples
 
 `examples/mobile` contains native iOS/iPadOS, Android and watchOS lifecycle/controller
